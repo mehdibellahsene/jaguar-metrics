@@ -1,151 +1,455 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, shrink-to-fit=no">
-    <title>Dashboard - Brand</title>
+    <title>Jaguar Metrics - Medical Monitoring Dashboard</title>
     <link rel="stylesheet" href="bootstrap/css/bootstrap.min.css">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Nunito:200,200i,300,300i,400,400i,600,600i,700,700i,800,800i,900,900i&amp;display=swap">
     <link rel="stylesheet" href="fonts/fontawesome-all.min.css">
     <link rel="stylesheet" href="fonts/simple-line-icons.min.css">
-    <link rel="stylesheet" href="css/untitled.css">
-
+    <link rel="stylesheet" href="css/styles.min.css">
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        .alert-active {
+            animation: pulse 1s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        
+        .vital-sign-card {
+            transition: all 0.3s ease;
+        }
+        
+        .vital-sign-card.alert {
+            border-left: 5px solid #dc3545 !important;
+            background-color: #f8d7da;
+        }
+        
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+        
+        .status-normal { background-color: #28a745; }
+        .status-warning { background-color: #ffc107; }
+        .status-critical { background-color: #dc3545; }
+        
+        .real-time-indicator {
+            animation: blink 2s infinite;
+        }
+        
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0.3; }
+        }
+        
+        .message-log {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        
+        .alert-banner {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 1050;
+            background-color: #dc3545;
+            color: white;
+            padding: 10px;
+            text-align: center;
+            font-weight: bold;
+            transform: translateY(-100%);
+            transition: transform 0.3s ease;
+        }
+        
+        .alert-banner.show {
+            transform: translateY(0);
+        }
+    </style>
 </head>
 
 <body id="page-top">
+    <!-- Alert Banner -->
+    <div id="alertBanner" class="alert-banner">
+        <i class="fas fa-exclamation-triangle"></i>
+        <span id="alertMessage">CRITICAL ALERT DETECTED</span>
+        <button type="button" class="btn btn-sm btn-outline-light ms-3" onclick="hideAlertBanner()">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+
     <div id="wrapper">
         <div class="d-flex flex-column" id="content-wrapper">
             <div id="content">
                 <nav class="navbar navbar-light navbar-expand bg-white shadow mb-4 topbar static-top">
-                
-                </nav>
-                <div class="container-fluid">
-                    <div class="d-sm-flex justify-content-between align-items-center mb-4">
-                        <h3 class="text-dark mb-0">Jaguar Metrics Dashboard</h3>
+                    <div class="container-fluid">
+                        <h4 class="text-dark mb-0">
+                            <i class="fas fa-heartbeat text-danger me-2"></i>
+                            Jaguar Metrics - Medical Monitoring
+                        </h4>
+                        <div class="d-flex align-items-center">
+                            <span class="real-time-indicator me-3">
+                                <i class="fas fa-circle text-success"></i> Live
+                            </span>
+                            <span class="text-muted" id="lastUpdate">Last Update: <%= lastUpdate || 'Loading...' %></span>
+                        </div>
                     </div>
+                </nav>
+                
+                <div class="container-fluid">
+                    <!-- Alert Summary -->
+                    <div class="row mb-4" id="alertSummary" style="display: none;">
+                        <div class="col-12">
+                            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                                <strong><i class="fas fa-exclamation-triangle"></i> Medical Alert!</strong>
+                                <span id="alertSummaryText">One or more vital signs require immediate attention.</span>
+                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Vital Signs Cards -->
                     <div class="row">
+                        <!-- Heart Rate -->
                         <div class="col-md-6 col-xl-3 mb-4">
-                            <div class="card shadow border-start-primary py-2">
+                            <div class="card shadow border-start-primary py-2 vital-sign-card" id="bpmCard">
                                 <div class="card-body">
                                     <div class="row align-items-center no-gutters">
                                         <div class="col me-2">
-                                            <div class="text-uppercase text-primary fw-bold text-xs mb-1"><span>bpm&nbsp;</span></div>
-                                            <div class="text-dark fw-bold h5 mb-0"><span>&nbsp; <%= BPM %>  </span></div>
+                                            <div class="text-uppercase text-primary fw-bold text-xs mb-1">
+                                                <span class="status-indicator status-normal" id="bpmStatus"></span>
+                                                Heart Rate (BPM)
+                                            </div>
+                                            <div class="text-dark fw-bold h5 mb-0">
+                                                <span id="bpmValue"><%= BPM || '---' %></span>
+                                                <small class="text-muted">bpm</small>
+                                            </div>
+                                            <small class="text-muted" id="bpmTime">Normal range: 60-100 bpm</small>
                                         </div>
-                                        <div class="col-auto"><i class="fas fa-heartbeat fa-2x text-gray-300"></i></div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-heartbeat fa-2x text-gray-300"></i>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Temperature -->
                         <div class="col-md-6 col-xl-3 mb-4">
-                            <div class="card shadow border-start-success py-2">
+                            <div class="card shadow border-start-success py-2 vital-sign-card" id="tempCard">
                                 <div class="card-body">
                                     <div class="row align-items-center no-gutters">
                                         <div class="col me-2">
-                                            <div class="text-uppercase text-success fw-bold text-xs mb-1"><span>Temperature</span></div>
-                                            <div class="text-dark fw-bold h5 mb-0"><span><%= TEMP %> </span></div>
+                                            <div class="text-uppercase text-success fw-bold text-xs mb-1">
+                                                <span class="status-indicator status-normal" id="tempStatus"></span>
+                                                Temperature
+                                            </div>
+                                            <div class="text-dark fw-bold h5 mb-0">
+                                                <span id="tempValue"><%= TEMP || '---' %></span>
+                                                <small class="text-muted">°C</small>
+                                            </div>
+                                            <small class="text-muted" id="tempTime">Normal range: 36.5-37.5°C</small>
                                         </div>
-                                        <div class="col-auto"><i class="fas fa-temperature-high fa-2x text-gray-300"></i></div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-temperature-high fa-2x text-gray-300"></i>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
+
+                        <!-- SpO2 -->
                         <div class="col-md-6 col-xl-3 mb-4">
-                            <div class="card shadow border-start-info py-2">
+                            <div class="card shadow border-start-info py-2 vital-sign-card" id="spo2Card">
                                 <div class="card-body">
                                     <div class="row align-items-center no-gutters">
                                         <div class="col me-2">
-                                            <div class="text-uppercase text-info fw-bold text-xs mb-1"><span>spo2&nbsp;</span></div>
+                                            <div class="text-uppercase text-info fw-bold text-xs mb-1">
+                                                <span class="status-indicator status-normal" id="spo2Status"></span>
+                                                Blood Oxygen (SpO2)
+                                            </div>
                                             <div class="row g-0 align-items-center">
                                                 <div class="col-auto">
-                                                    <div class="text-dark fw-bold h5 mb-0 me-3"><span><%= SPO2 %> </span></div>
+                                                    <div class="text-dark fw-bold h5 mb-0 me-3">
+                                                        <span id="spo2Value"><%= SPO2 || '---' %></span>
+                                                        <small class="text-muted">%</small>
+                                                    </div>
                                                 </div>
                                                 <div class="col">
                                                     <div class="progress progress-sm">
-                                                        <div class="progress-bar bg-info" aria-valuenow="50" aria-valuemin="0" aria-valuemax="100" style="width: 50%;"><span class="visually-hidden">50%</span></div>
+                                                        <div class="progress-bar bg-info" id="spo2Progress" 
+                                                             style="width: 95%">
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </div>
+                                            <small class="text-muted" id="spo2Time">Normal range: 94-100%</small>
                                         </div>
-                                        <div class="col-auto"><i class="icon-speedometer fa-2x text-gray-300"></i></div>
+                                        <div class="col-auto">
+                                            <i class="icon-speedometer fa-2x text-gray-300"></i>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Speed/Movement -->
                         <div class="col-md-6 col-xl-3 mb-4">
-                            <div class="card shadow border-start-warning py-2">
+                            <div class="card shadow border-start-warning py-2 vital-sign-card" id="vitesseCard">
                                 <div class="card-body">
                                     <div class="row align-items-center no-gutters">
                                         <div class="col me-2">
-                                            <div class="text-uppercase text-warning fw-bold text-xs mb-1"><span>vitesse&nbsp;</span></div>
-                                            <div class="text-dark fw-bold h5 mb-0"><span><%= VITESSE %> &nbsp; KM/h</span></div>
+                                            <div class="text-uppercase text-warning fw-bold text-xs mb-1">
+                                                <span class="status-indicator status-normal" id="vitesseStatus"></span>
+                                                Movement Speed
+                                            </div>
+                                            <div class="text-dark fw-bold h5 mb-0">
+                                                <span id="vitesseValue"><%= VITESSE || '---' %></span>
+                                                <small class="text-muted">km/h</small>
+                                            </div>
+                                            <small class="text-muted" id="vitesseTime">Alert threshold: >120 km/h</small>
                                         </div>
-                                        <div class="col-auto"><i class="fas fa-space-shuttle fa-2x text-gray-300"></i></div>
+                                        <div class="col-auto">
+                                            <i class="fas fa-tachometer-alt fa-2x text-gray-300"></i>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
+
+                    <!-- Statistics and Activity Log -->
                     <div class="row">
-                        <div class="col-lg-6 mb-4">
-                            <div class="card shadow mb-4"></div>
+                        <!-- Statistics -->
+                        <div class="col-lg-8 mb-4">
                             <div class="card shadow mb-4">
                                 <div class="card-header py-3">
-                                    <h6 class="text-primary fw-bold m-0">Listes des entrainements&nbsp;</h6>
+                                    <h6 class="text-primary fw-bold m-0">
+                                        <i class="fas fa-chart-line me-2"></i>Patient Status Overview
+                                    </h6>
                                 </div>
-                                <ul class="list-group list-group-flush">
-                                    <li class="list-group-item">
-                                        <div class="row align-items-center no-gutters">
-                                            <div class="col me-2">
-                                                <h6 class="mb-0"><strong>Dernier entrainement </strong></h6><span class="text-xs"> 23/02/2024 10:30 AM</span>
-                                            </div>
-                                            <div class="col-auto">
-                                                <div class="form-check"><input class="form-check-input" type="checkbox" id="formCheck-1"><label class="form-check-label" for="formCheck-1"></label></div>
-                                            </div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-md-4 text-center">
+                                            <h4 class="text-success" id="normalReadings">0</h4>
+                                            <p class="text-muted">Normal Readings</p>
                                         </div>
-                                    </li>
+                                        <div class="col-md-4 text-center">
+                                            <h4 class="text-warning" id="warningReadings">0</h4>
+                                            <p class="text-muted">Warning Readings</p>
+                                        </div>
+                                        <div class="col-md-4 text-center">
+                                            <h4 class="text-danger" id="criticalReadings"><%= alertCount || 0 %></h4>
+                                            <p class="text-muted">Critical Alerts</p>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                    <div class="text-center">
+                                        <h5>Patient: <span class="text-primary">PATIENT_001 - John Doe</span></h5>
+                                        <p class="text-muted">Room: ICU-001 | Age: 45 | MRN: MRN-001</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
 
-
-                                </ul>
+                        <!-- Activity Log -->
+                        <div class="col-lg-4 mb-4">
+                            <div class="card shadow mb-4">
+                                <div class="card-header py-3">
+                                    <h6 class="text-primary fw-bold m-0">
+                                        <i class="fas fa-list me-2"></i>Recent Activity
+                                    </h6>
+                                </div>
+                                <div class="card-body message-log" id="activityLog">
+                                    <div class="text-center text-muted">
+                                        <i class="fas fa-spinner fa-spin"></i>
+                                        Loading activity...
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
+
             <footer class="bg-white sticky-footer">
                 <div class="container my-auto">
-                    <div class="text-center my-auto copyright"><span>Copyright © Jaguar Metrics 2024</span></div>
+                    <div class="text-center my-auto copyright">
+                        <span>Copyright © Jaguar Metrics 2024 | Medical Monitoring System</span>
+                    </div>
                 </div>
             </footer>
-        </div><a class="border rounded d-inline scroll-to-top" href="#page-top"><i class="fas fa-angle-up"></i></a>
+        </div>
     </div>
+
     <script src="bootstrap/js/bootstrap.min.js"></script>
     <script src="js/chart.min.js"></script>
-    <script src="js/bs-init.js"></script>
-    <script src="js/theme.js"></script>
-    
-<script>
-    
-    setInterval(function() {
-    location.reload();
-}, 1000);
+    <script src="js/script.min.js"></script>
 
-            setInterval(function() {
-                // Assuming <%= TEMP %> is a JavaScript variable containing the temperature value
-                var tempValue = <%= alert %>;
-    
-                // Check if the temperature is equal to 1
-                if (tempValue == 1) {
-                    // Get the element with id "alert"
-                    var alertElement = document.getElementById("alert");
-    
-                    // Update the text and add styles
-                    alertElement.textContent = "ALERT SEND IN RED ANBIG";
-                    alertElement.style.color = "red"; // You can customize the style here
+    <script>
+        // Initialize Socket.IO connection
+        const socket = io();
+        
+        let alertCountValue = parseInt('<%= alertCount || 0 %>');
+        let normalCount = 0;
+        let warningCount = 0;
+        let criticalCount = alertCountValue;
+
+        // Update vital sign display
+        function updateVitalSign(type, data) {
+            const { value, unit, alert, timestamp } = data;
+            const valueElement = document.getElementById(`${type}Value`);
+            const statusElement = document.getElementById(`${type}Status`);
+            const cardElement = document.getElementById(`${type}Card`);
+            const timeElement = document.getElementById(`${type}Time`);
+            
+            if (valueElement) {
+                valueElement.textContent = typeof value === 'number' ? value.toFixed(1) : value;
+            }
+            
+            if (statusElement && cardElement) {
+                // Update status indicator and card styling
+                statusElement.className = 'status-indicator ' + (alert ? 'status-critical' : 'status-normal');
+                
+                if (alert) {
+                    cardElement.classList.add('alert', 'alert-active');
+                    criticalCount++;
+                } else {
+                    cardElement.classList.remove('alert', 'alert-active');
+                    normalCount++;
                 }
-            }, 1000);
-        </script>
+            }
+            
+            if (timeElement) {
+                const time = new Date(timestamp).toLocaleTimeString();
+                timeElement.textContent = `Last update: ${time}`;
+            }
+            
+            // Update SpO2 progress bar
+            if (type === 'spo2') {
+                const progressBar = document.getElementById('spo2Progress');
+                if (progressBar) {
+                    progressBar.style.width = Math.min(value, 100) + '%';
+                    progressBar.className = `progress-bar ${alert ? 'bg-danger' : 'bg-info'}`;
+                }
+            }
+        }
+
+        // Update statistics
+        function updateStatistics() {
+            document.getElementById('normalReadings').textContent = normalCount;
+            document.getElementById('warningReadings').textContent = warningCount;
+            document.getElementById('criticalReadings').textContent = criticalCount;
+        }
+
+        // Add activity log entry
+        function addActivityLogEntry(message) {
+            const activityLog = document.getElementById('activityLog');
+            const time = new Date().toLocaleTimeString();
+            
+            const entry = document.createElement('div');
+            entry.className = `mb-2 p-2 border-start ${message.alert ? 'border-danger bg-light' : 'border-success'}`;
+            entry.innerHTML = `
+                <div class="d-flex justify-content-between">
+                    <small class="fw-bold ${message.alert ? 'text-danger' : 'text-success'}">
+                        ${message.type.toUpperCase()}
+                    </small>
+                    <small class="text-muted">${time}</small>
+                </div>
+                <div class="small">
+                    ${message.value} ${message.unit}
+                    ${message.alert ? '<span class="badge bg-danger ms-2">ALERT</span>' : ''}
+                </div>
+            `;
+            
+            activityLog.insertBefore(entry, activityLog.firstChild);
+            
+            // Keep only recent 10 entries
+            while (activityLog.children.length > 10) {
+                activityLog.removeChild(activityLog.lastChild);
+            }
+        }
+
+        // Show alert banner
+        function showAlertBanner(message) {
+            const banner = document.getElementById('alertBanner');
+            const messageElement = document.getElementById('alertMessage');
+            messageElement.textContent = message;
+            banner.classList.add('show');
+            
+            // Auto-hide after 10 seconds
+            setTimeout(() => {
+                hideAlertBanner();
+            }, 10000);
+        }
+
+        // Hide alert banner
+        function hideAlertBanner() {
+            const banner = document.getElementById('alertBanner');
+            banner.classList.remove('show');
+        }
+
+        // Socket.IO event handlers
+        socket.on('vitalSignUpdate', (data) => {
+            console.log('Received vital sign update:', data);
+            
+            if (data.type) {
+                updateVitalSign(data.type, data);
+                addActivityLogEntry(data);
+                
+                if (data.alert) {
+                    showAlertBanner(`Critical ${data.type.toUpperCase()} reading: ${data.value} ${data.unit}`);
+                }
+            }
+            
+            if (data.vitalSigns) {
+                // Update all vital signs
+                Object.keys(data.vitalSigns).forEach(type => {
+                    updateVitalSign(type, data.vitalSigns[type]);
+                });
+            }
+            
+            updateStatistics();
+            document.getElementById('lastUpdate').textContent = `Last Update: ${new Date().toLocaleTimeString()}`;
+        });
+
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            document.querySelector('.real-time-indicator i').className = 'fas fa-circle text-success';
+        });
+
+        socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            document.querySelector('.real-time-indicator i').className = 'fas fa-circle text-danger';
+        });
+
+        // Initialize page
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log('Jaguar Metrics Dashboard initialized');
+            updateStatistics();
+            
+            // Clear activity log placeholder
+            const activityLog = document.getElementById('activityLog');
+            activityLog.innerHTML = '<div class="text-center text-muted small">Waiting for new readings...</div>';
+        });
+
+        // Handle page visibility for real-time updates
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                socket.connect();
+            }
+        });
+    </script>
 </body>
 
 </html>

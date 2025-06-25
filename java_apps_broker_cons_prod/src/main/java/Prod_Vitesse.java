@@ -11,7 +11,7 @@ public class Prod_Vitesse {
     private static final String EXCHANGE_NAME = "logs";
     private static final String ROUTING_KEY = "logs.vitesse";
     private static final Random random = new Random();
-    private static final String BROKER_HOST = System.getenv("broker_host");
+    private static final String BROKER_HOST = System.getenv("BROKER_HOST") != null ? System.getenv("BROKER_HOST") : "localhost";
 
     public static double generateSpeed() {
         // 80% chance to generate a normal training speed
@@ -41,9 +41,9 @@ public class Prod_Vitesse {
 
             Runnable produceMessageTask = () -> {
                 try {
-					double vitesse = generateTemperature();
+					double vitesse = generateSpeed();
 					String messageType = "VITESSE";
-										String message = String.format("{\"data\": %.2f, \"type\": \"%s\"}", temperature, messageType);
+					String message = String.format("{\"data\": %.2f, \"type\": \"%s\"}", vitesse, messageType);
                     System.out.println("Routing key : " + ROUTING_KEY + " ; message : " + message);
 
                     channel.basicPublish(EXCHANGE_NAME, ROUTING_KEY, null, message.getBytes("UTF-8"));

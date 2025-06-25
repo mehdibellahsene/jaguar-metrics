@@ -18,10 +18,6 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-assembly-plugin</artifactId>
-                <configuration>
-                    <outputDirectory>app</outputDirectory>
-                    <finalName>app</finalName>
-                </configuration>
                 <executions>
                     <execution>
                         <phase>package</phase>

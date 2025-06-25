@@ -16,11 +16,13 @@ const server = http.createServer(app);
 const io = socketIo(server);
 
 const EXCHANGE_NAME = 'logs';
-const BROKER_HOST = 'localhost:5672';
+const BROKER_HOST = process.env.BROKER_HOST || 'localhost';
+const BROKER_PORT = process.env.BROKER_PORT || '5672';
+const PORT = process.env.PORT || 3001;
 
 async function consumeMessages() {
   try {
-    const connection = await amqp.connect(`amqp://localhost:5672`);
+    const connection = await amqp.connect(`amqp://${BROKER_HOST}:${BROKER_PORT}`);
     const channel = await connection.createChannel();
 
     await channel.assertExchange(EXCHANGE_NAME, 'topic', { durable: false });
@@ -56,4 +58,20 @@ function sendAlert() {
 console.log('Sending email alert');
 }
 
+// Health check endpoint
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'OK', service: 'urgence-app' });
+});
+
+// Default route
+app.get('/', (req, res) => {
+  res.json({ message: 'Urgence App is running', port: PORT });
+});
+
 consumeMessages();
+
+// Start server
+server.listen(PORT, () => {
+  console.log(`Urgence app listening on port ${PORT}`);
+  console.log(`Connecting to RabbitMQ at ${BROKER_HOST}:${BROKER_PORT}`);
+});

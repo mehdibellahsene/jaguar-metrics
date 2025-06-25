@@ -7,7 +7,7 @@ public class Cons_BDD_insert {
 
 	private static final String EXCHANGE_NAME = "logs";
 
-	private static final String BROKER_HOST = System.getenv("broker_host");
+	private static final String BROKER_HOST = System.getenv("BROKER_HOST") != null ? System.getenv("BROKER_HOST") : "localhost";
 
 	public static void main(String[] argv) throws Exception {
 		ConnectionFactory factory = new ConnectionFactory();

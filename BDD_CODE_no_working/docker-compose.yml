@@ -1,29 +1,162 @@
-version: "3.1"
+version: "3.8"
 
 services:
-
+  mysql:
+    image: mysql:8.0
+    container_name: jaguar_mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: jaguar_metrics
+      MYSQL_USER: jaguar_user
+      MYSQL_PASSWORD: jaguar_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - jaguar_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
 
   broker:
-    image: rabbitmq:3.8
-    container_name: broker_host
+    image: rabbitmq:3.8-management
+    container_name: jaguar_broker
     restart: always
     ports:
-      - 5672:5672
-      - 15672:15672
+      - "5672:5672"
+      - "15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - jaguar_network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      timeout: 30s
+      retries: 10
 
+  # Main Java Application (Consumer)
   app:
     build: .
+    container_name: jaguar_main_app
+    depends_on:
+      mysql:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=broker
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_NAME=jaguar_metrics
+      - DB_USER=root
+      - DB_PASSWORD=root
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+    volumes:
+      - ./logs:/app/logs
+
+  # SPO2 Producer
+  spo2_producer:
+    build: 
+      context: .
+      dockerfile: Dockerfile.producer
+      args:
+        PRODUCER_CLASS: Prod_SPO2
+        DELAY: 3
+    container_name: jaguar_spo2_producer
+    depends_on:
+      broker:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=broker
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # Temperature Producer
+  temp_producer:
+    build: 
+      context: .
+      dockerfile: Dockerfile.producer
+      args:
+        PRODUCER_CLASS: Prod_Temp
+        DELAY: 4
+    container_name: jaguar_temp_producer
+    depends_on:
+      broker:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=broker
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # Heart Rate Producer
+  vfc_producer:
+    build: 
+      context: .
+      dockerfile: Dockerfile.producer
+      args:
+        PRODUCER_CLASS: Prod_VFC
+        DELAY: 2
+    container_name: jaguar_vfc_producer
+    depends_on:
+      broker:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=broker
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # Speed Producer
+  vitesse_producer:
+    build: 
+      context: .
+      dockerfile: Dockerfile.producer
+      args:
+        PRODUCER_CLASS: Prod_Vitesse
+        DELAY: 5
+    container_name: jaguar_vitesse_producer
+    depends_on:
+      broker:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=broker
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # Web Dashboard
+  web:
+    build: 
+      context: ../site
+      dockerfile: Dockerfile
+    container_name: jaguar_web_dashboard
     depends_on:
       - broker
+    ports:
+      - "3000:3000"
     environment:
-      - rabbitmq=broker
+      - BROKER_HOST=broker
+      - BROKER_PORT=5672
+      - PORT=3000
     networks:
-      - mynetwork
+      - jaguar_network
+    restart: unless-stopped
 
+volumes:
+  mysql_data:
+  rabbitmq_data:
 
 networks:
-  mynetwork:
+  jaguar_network:
     driver: bridge

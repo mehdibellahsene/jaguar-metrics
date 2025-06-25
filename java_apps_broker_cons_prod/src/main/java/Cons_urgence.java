@@ -6,7 +6,7 @@ import com.rabbitmq.client.DeliverCallback;
 public class Cons_urgence {
 
     private static final String EXCHANGE_NAME = "logs";
-    private static final String BROKER_HOST = System.getenv("broker_host");
+    private static final String BROKER_HOST = System.getenv("BROKER_HOST") != null ? System.getenv("BROKER_HOST") : "localhost";
     private static final int SEUIL_CRITIQUE = 30; // Définir le seuil critique ici
 
     public static void main(String[] argv) throws Exception {

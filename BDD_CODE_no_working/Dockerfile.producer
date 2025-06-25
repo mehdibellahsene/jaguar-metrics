@@ -1,0 +1,57 @@
+# Multi-stage build for Java producer applications
+FROM maven:3.9.6-eclipse-temurin-17 AS builder
+
+# Set working directory
+WORKDIR /app
+
+# Copy pom.xml and download dependencies
+COPY pom.xml .
+RUN mvn dependency:go-offline -B
+
+# Copy source code
+COPY src ./src
+
+# Build the application
+RUN mvn clean package -DskipTests
+
+# Runtime stage
+FROM openjdk:17-jdk-slim
+
+# Install utilities for health checks
+RUN apt-get update && apt-get install -y \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set working directory
+WORKDIR /app
+
+# Copy the JAR from builder stage
+COPY --from=builder /app/target/RabbitMQ-PubSub-0.0.1-jar-with-dependencies.jar app.jar
+
+# Arguments for producer configuration
+ARG PRODUCER_CLASS=Prod_SPO2
+ARG DELAY=3
+
+# Environment variables
+ENV PRODUCER_CLASS=${PRODUCER_CLASS}
+ENV DELAY=${DELAY}
+
+# Create script to run producer in loop
+RUN echo '#!/bin/bash\n\
+while true; do\n\
+  echo "$(date): Sending ${PRODUCER_CLASS} message..."\n\
+  java -cp app.jar main.java.${PRODUCER_CLASS}\n\
+  sleep ${DELAY}\n\
+done' > /app/run_producer.sh && chmod +x /app/run_producer.sh
+
+# Health check script
+RUN echo '#!/bin/bash\n\
+# Simple health check - check if process is running\n\
+pgrep -f "java.*${PRODUCER_CLASS}" > /dev/null' > /app/health_check.sh && chmod +x /app/health_check.sh
+
+# Add healthcheck
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+  CMD /app/health_check.sh
+
+# Run the producer
+CMD ["/app/run_producer.sh"]

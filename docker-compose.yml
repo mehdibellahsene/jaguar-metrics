@@ -1,0 +1,233 @@
+services:
+  # ==================== INFRASTRUCTURE ====================
+  
+  mysql:
+    image: mysql:8.0
+    container_name: jaguar_mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: jaguar_metrics
+      MYSQL_USER: jaguar_user
+      MYSQL_PASSWORD: jaguar_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./BDD_CODE_no_working/sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - jaguar_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.8-management
+    container_name: jaguar_rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - jaguar_network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      timeout: 30s
+      retries: 10
+
+  # ==================== JAVA APPLICATIONS ====================
+  
+  # Main Java Application (Consumer and Database Handler)
+  main-java-app:
+    build:
+      context: ./BDD_CODE_no_working
+      dockerfile: Dockerfile
+    container_name: jaguar_main_app
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=rabbitmq
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_NAME=jaguar_metrics
+      - DB_USER=root
+      - DB_PASSWORD=root
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+    volumes:
+      - ./logs:/app/logs
+
+  # Additional Java Broker/Consumer/Producer Apps
+  java-broker-apps:
+    build:
+      context: ./java_apps_broker_cons_prod
+      dockerfile: Dockerfile
+    container_name: jaguar_java_broker_apps
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=rabbitmq
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # ==================== PRODUCERS ====================
+  
+  # SPO2 Producer
+  spo2-producer:
+    build: 
+      context: ./BDD_CODE_no_working
+      dockerfile: Dockerfile.producer
+      args:
+        PRODUCER_CLASS: Prod_SPO2
+        DELAY: 3
+    container_name: jaguar_spo2_producer
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=rabbitmq
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # Temperature Producer
+  temp-producer:
+    build: 
+      context: ./BDD_CODE_no_working
+      dockerfile: Dockerfile.producer
+      args:
+        PRODUCER_CLASS: Prod_Temp
+        DELAY: 4
+    container_name: jaguar_temp_producer
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=rabbitmq
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # Heart Rate Producer (VFC)
+  vfc-producer:
+    build: 
+      context: ./BDD_CODE_no_working
+      dockerfile: Dockerfile.producer
+      args:
+        PRODUCER_CLASS: Prod_VFC
+        DELAY: 2
+    container_name: jaguar_vfc_producer
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=rabbitmq
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # Speed Producer
+  vitesse-producer:
+    build: 
+      context: ./BDD_CODE_no_working
+      dockerfile: Dockerfile.producer
+      args:
+        PRODUCER_CLASS: Prod_Vitesse
+        DELAY: 5
+    container_name: jaguar_vitesse_producer
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      - BROKER_HOST=rabbitmq
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # ==================== WEB APPLICATIONS ====================
+  
+  # Main Web Dashboard
+  web-dashboard:
+    build: 
+      context: ./site
+      dockerfile: Dockerfile
+    container_name: jaguar_web_dashboard
+    depends_on:
+      - rabbitmq
+    ports:
+      - "3000:3000"
+    environment:
+      - BROKER_HOST=rabbitmq
+      - BROKER_PORT=5672
+      - PORT=3000
+      - NODE_ENV=production
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # Emergency Application
+  urgence-app:
+    build: 
+      context: ./urgence_app
+      dockerfile: Dockerfile
+    container_name: jaguar_urgence_app
+    depends_on:
+      - rabbitmq
+    ports:
+      - "3001:3001"
+    environment:
+      - BROKER_HOST=rabbitmq
+      - BROKER_PORT=5672
+      - PORT=3001
+      - NODE_ENV=production
+    networks:
+      - jaguar_network
+    restart: unless-stopped
+
+  # ==================== MONITORING & MANAGEMENT ====================
+  
+  # RabbitMQ Management UI is included in rabbitmq service
+  # Access at: http://localhost:15672 (guest/guest)
+  
+  # phpMyAdmin for MySQL management
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: jaguar_phpmyadmin
+    restart: always
+    depends_on:
+      - mysql
+    ports:
+      - "8080:80"
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      MYSQL_ROOT_PASSWORD: root
+    networks:
+      - jaguar_network
+
+volumes:
+  mysql_data:
+    driver: local
+  rabbitmq_data:
+    driver: local
+
+networks:
+  jaguar_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
