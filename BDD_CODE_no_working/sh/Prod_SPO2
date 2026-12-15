@@ -21,7 +21,7 @@ docker run -d -it --rm \
     --net $NETWORK_NAME \
     -e broker_host=$CURRENT_DIR-broker \
     --name $CONTAINER_RUNTIME_NAME \
-    openjdk:17
+    eclipse-temurin:17-jre
 
 
 docker exec -it  \
